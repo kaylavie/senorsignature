@@ -7,19 +7,24 @@ import {
   useCallback,
 } from "react";
 
+import type {
+  KeyboardEvent,
+} from "react";
+
 import {
-  PenLine,
-  Type,
-  Upload,
-  Smartphone,
+  FileText,
+  ChevronDown,
   ShieldCheck,
-  CheckCircle2,
-  Settings2,
+  Zap,
+  UserRound,
 } from "lucide-react";
 
 import SignatureCanvas from "@/components/signature-canvas";
+
 import RefinementControls from "@/components/refinement-controls";
+
 import ExportPanel from "@/components/export-panel";
+
 import DocumentPreview from "@/components/document-preview";
 
 import type {
@@ -28,92 +33,97 @@ import type {
   SignatureDocument,
   SignatureHistory,
   ExportOptions,
-  EditorMode,
 } from "@/types/signature";
 
 import {
   DEFAULT_SIGNATURE_SETTINGS,
-  DEFAULT_CANVAS_DIMENSIONS,
   DEFAULT_EXPORT_OPTIONS,
+  DEFAULT_CANVAS_DIMENSIONS,
 } from "@/types/signature";
 
 // ========================================
-// 1. Editor modes
+// 1. Editor configuration
 // ========================================
 
-const EDITOR_MODES = [
-  {
-    value: "draw" as EditorMode,
-    label: "Draw",
-    icon: PenLine,
-    available: true,
-  },
-  {
-    value: "type" as EditorMode,
-    label: "Type",
-    icon: Type,
-    available: false,
-  },
-  {
-    value: "upload" as EditorMode,
-    label: "Upload",
-    icon: Upload,
-    available: false,
-  },
-  {
-    value: "phone" as EditorMode,
-    label: "Use phone",
-    icon: Smartphone,
-    available: false,
-  },
-];
+const MAX_HISTORY = 100;
 
 // ========================================
-// 2. History configuration
+// 2. Initial history
 // ========================================
 
-const MAX_HISTORY_LENGTH = 100;
+function createInitialHistory(): SignatureHistory {
 
-const INITIAL_HISTORY: SignatureHistory = {
-  past: [],
-  present: [],
-  future: [],
-};
+  return {
+    past: [],
+    present: [],
+    future: [],
+  };
+
+}
 
 // ========================================
-// 3. Main signature editor
+// 3. Commit a history snapshot
+// ========================================
+
+function commitHistory(
+  history: SignatureHistory,
+  strokes: SignatureStroke[]
+): SignatureHistory {
+
+  return {
+    past: [
+      ...history.past,
+      history.present,
+    ].slice(-MAX_HISTORY),
+
+    present: strokes,
+
+    future: [],
+  };
+
+}
+
+// ========================================
+// 4. Main editor component
 // ========================================
 
 export default function SignatureEditor() {
 
-  // Drawing and history state
+  // ========================================
+  // 5. Signature state
+  // ========================================
 
   const [history, setHistory] =
-    useState<SignatureHistory>(INITIAL_HISTORY);
-
-  // Signature appearance
+    useState<SignatureHistory>(
+      createInitialHistory
+    );
 
   const [settings, setSettings] =
     useState<SignatureSettings>({
       ...DEFAULT_SIGNATURE_SETTINGS,
     });
 
-  // Export configuration
-
   const [exportOptions, setExportOptions] =
     useState<ExportOptions>({
       ...DEFAULT_EXPORT_OPTIONS,
     });
 
-  // Interface settings
+  // ========================================
+  // 6. Interface state
+  // ========================================
 
   const [showBaseline, setShowBaseline] =
     useState(true);
 
-  const [showDocumentPreview, setShowDocumentPreview] =
+  const [refinementOpen, setRefinementOpen] =
     useState(false);
 
-  const dimensions = DEFAULT_CANVAS_DIMENSIONS;
+  const [documentPreviewOpen, setDocumentPreviewOpen] =
+    useState(false);
+
+  // ========================================
+  // 7. Derived state
+  // ========================================
 
   const strokes = history.present;
 
@@ -121,26 +131,19 @@ export default function SignatureEditor() {
 
   const canRedo = history.future.length > 0;
 
-  const hasSignature = strokes.some(
-    (stroke) => stroke.points.length > 0
-  );
-
-  // ========================================
-  // 4. Construct signature document
-  // ========================================
-
   const signatureDocument =
     useMemo<SignatureDocument>(
       () => ({
         strokes,
         settings,
-        dimensions,
+        dimensions: DEFAULT_CANVAS_DIMENSIONS,
       }),
-      [strokes, settings, dimensions]
+
+      [strokes, settings]
     );
 
   // ========================================
-  // 5. Add completed stroke
+  // 8. Add a completed stroke
   // ========================================
 
   const handleStrokeComplete = useCallback(
@@ -150,27 +153,22 @@ export default function SignatureEditor() {
         return;
       }
 
-      setHistory((previous) => ({
-        past: [
-          ...previous.past,
-          previous.present,
-        ].slice(-MAX_HISTORY_LENGTH),
-
-        present: [
-          ...previous.present,
-          stroke,
-        ],
-
-        // A new edit invalidates redo history.
-        future: [],
-      }));
+      setHistory((previous) =>
+        commitHistory(
+          previous,
+          [
+            ...previous.present,
+            stroke,
+          ]
+        )
+      );
 
     },
     []
   );
 
   // ========================================
-  // 6. Undo
+  // 9. Undo
   // ========================================
 
   const handleUndo = useCallback(() => {
@@ -202,7 +200,7 @@ export default function SignatureEditor() {
   }, []);
 
   // ========================================
-  // 7. Redo
+  // 10. Redo
   // ========================================
 
   const handleRedo = useCallback(() => {
@@ -213,13 +211,14 @@ export default function SignatureEditor() {
         return previous;
       }
 
-      const nextSnapshot = previous.future[0];
+      const nextSnapshot =
+        previous.future[0];
 
       return {
         past: [
           ...previous.past,
           previous.present,
-        ].slice(-MAX_HISTORY_LENGTH),
+        ].slice(-MAX_HISTORY),
 
         present: nextSnapshot,
 
@@ -231,7 +230,7 @@ export default function SignatureEditor() {
   }, []);
 
   // ========================================
-  // 8. Clear signature
+  // 11. Clear signature
   // ========================================
 
   const handleClear = useCallback(() => {
@@ -242,36 +241,96 @@ export default function SignatureEditor() {
         return previous;
       }
 
-      return {
-        past: [
-          ...previous.past,
-          previous.present,
-        ].slice(-MAX_HISTORY_LENGTH),
+      // Clearing is recorded in history.
+      // The user can undo this action.
 
-        present: [],
-
-        future: [],
-      };
+      return commitHistory(
+        previous,
+        []
+      );
 
     });
 
   }, []);
 
   // ========================================
-  // 9. Keyboard shortcuts
+  // 12. Update appearance settings
+  // ========================================
+
+  const handleSettingsChange = useCallback(
+    (nextSettings: SignatureSettings) => {
+
+      setSettings(nextSettings);
+
+    },
+    []
+  );
+
+  // ========================================
+  // 13. Update export settings
+  // ========================================
+
+  const handleExportOptionsChange = useCallback(
+    (nextOptions: ExportOptions) => {
+
+      setExportOptions(nextOptions);
+
+    },
+    []
+  );
+
+  // ========================================
+  // 14. Toggle interface panels
+  // ========================================
+
+  const handleToggleBaseline = useCallback(
+    () => {
+
+      setShowBaseline(
+        (previous) => !previous
+      );
+
+    },
+    []
+  );
+
+  const handleToggleRefinement = useCallback(
+    () => {
+
+      setRefinementOpen(
+        (previous) => !previous
+      );
+
+    },
+    []
+  );
+
+  const handleToggleDocumentPreview =
+    useCallback(() => {
+
+      setDocumentPreviewOpen(
+        (previous) => !previous
+      );
+
+    }, []);
+
+  // ========================================
+  // 15. Keyboard shortcuts
   // ========================================
 
   function handleKeyboardShortcuts(
-    event: React.KeyboardEvent<HTMLElement>
+    event: KeyboardEvent<HTMLElement>
   ) {
 
-    const target = event.target as HTMLElement;
+    const target = event.target;
 
-    // Do not intercept shortcuts inside form fields.
+    // Do not intercept native keyboard
+    // shortcuts inside editable fields.
 
     if (
+      target instanceof HTMLElement &&
       target.closest(
-        "input, textarea, select, [contenteditable='true']"
+        "input, textarea, select, [contenteditable]:not([contenteditable='false'])"
       )
     ) {
       return;
@@ -286,302 +345,260 @@ export default function SignatureEditor() {
 
     const key = event.key.toLowerCase();
 
+    // Ctrl/Cmd + Z
+
     if (key === "z" && !event.shiftKey) {
+
       event.preventDefault();
+
       handleUndo();
+
       return;
     }
+
+    // Ctrl/Cmd + Shift + Z
+    // Ctrl/Cmd + Y
 
     if (
       (key === "z" && event.shiftKey) ||
       key === "y"
     ) {
+
       event.preventDefault();
+
       handleRedo();
+
     }
+
   }
 
   // ========================================
-  // 10. Editor interface
+  // 16. Editor workspace
   // ========================================
 
   return (
     <section
       id="signature-maker"
       aria-label="Online signature maker"
+      className="editor-container"
       onKeyDown={handleKeyboardShortcuts}
-      className="scroll-mt-6 space-y-5"
     >
 
-      {/* Editor mode navigation */}
+      <div className="editor-workspace">
 
-      <div className="panel">
+        {/* ========================================
+            A. DRAWING CANVAS
+            ======================================== */}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 p-3">
+        <SignatureCanvas
 
-          <div
-            className="flex flex-wrap items-center gap-1"
-            role="group"
-            aria-label="Signature creation method"
+          strokes={strokes}
+
+          settings={settings}
+
+          dimensions={DEFAULT_CANVAS_DIMENSIONS}
+
+          onStrokeComplete={
+            handleStrokeComplete
+          }
+
+          onUndo={handleUndo}
+
+          onRedo={handleRedo}
+
+          onClear={handleClear}
+
+          canUndo={canUndo}
+
+          canRedo={canRedo}
+
+          showBaseline={showBaseline}
+
+          onSettingsChange={
+            handleSettingsChange
+          }
+
+          onToggleBaseline={
+            handleToggleBaseline
+          }
+
+          onToggleRefinement={
+            handleToggleRefinement
+          }
+
+        />
+
+        {/* ========================================
+            B. SIGNATURE REFINEMENT
+            ======================================== */}
+
+        <RefinementControls
+
+          settings={settings}
+
+          onChange={handleSettingsChange}
+
+          open={refinementOpen}
+
+          onToggle={
+            handleToggleRefinement
+          }
+
+        />
+
+        {/* ========================================
+            C. EXPORT WORKSPACE
+            ======================================== */}
+
+        <ExportPanel
+
+          document={signatureDocument}
+
+          options={exportOptions}
+
+          onChange={
+            handleExportOptionsChange
+          }
+
+        />
+
+        {/* ========================================
+            D. DOCUMENT PREVIEW
+            ======================================== */}
+
+        <section
+          className="disclosure"
+          aria-label="Signature document preview"
+        >
+
+          <button
+            type="button"
+            className="disclosure-trigger"
+
+            aria-expanded={
+              documentPreviewOpen
+            }
+
+            aria-controls="document-preview-content"
+
+            onClick={
+              handleToggleDocumentPreview
+            }
           >
 
-            {EDITOR_MODES.map((mode) => {
+            <span className="flex items-center gap-3">
 
-              const Icon = mode.icon;
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
 
-              const active =
-                mode.value === "draw";
-
-              return (
-                <button
-                  key={mode.value}
-                  type="button"
-                  disabled={!mode.available}
-                  aria-pressed={active}
-                  title={
-                    mode.available
-                      ? mode.label
-                      : `${mode.label} — Coming soon`
-                  }
-                  className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium ${
-                    active
-                      ? "bg-primary-light text-primary"
-                      : "text-muted"
-                  }`}
-                >
-
-                  <Icon size={16} />
-
-                  {mode.label}
-
-                  {!mode.available && (
-                    <span className="hidden text-[9px] uppercase tracking-wide sm:inline">
-                      Soon
-                    </span>
-                  )}
-
-                </button>
-              );
-
-            })}
-
-          </div>
-
-          <div className="hidden items-center gap-2 px-2 text-xs text-muted lg:flex">
-
-            <ShieldCheck
-              size={15}
-              className="text-success"
-            />
-
-            Local processing
-
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* Main workspace */}
-
-      <div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-
-        {/* Main drawing workspace */}
-
-        <div className="min-w-0 space-y-5">
-
-          <SignatureCanvas
-            strokes={strokes}
-            settings={settings}
-            dimensions={dimensions}
-            onStrokeComplete={handleStrokeComplete}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onClear={handleClear}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            showBaseline={showBaseline}
-          />
-
-          {/* Canvas display settings */}
-
-          <div className="panel">
-
-            <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3">
-
-              <div className="flex items-center gap-2 text-sm font-medium">
-
-                <Settings2
-                  size={16}
-                  className="text-muted"
+                <FileText
+                  size={17}
+                  strokeWidth={1.7}
+                  aria-hidden="true"
                 />
 
-                Canvas settings
-
-              </div>
-
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
-
-                <input
-                  type="checkbox"
-                  checked={showBaseline}
-                  onChange={(event) =>
-                    setShowBaseline(
-                      event.target.checked
-                    )
-                  }
-                  className="h-4 w-4 accent-primary"
-                />
-
-                Show writing guideline
-
-              </label>
-
-            </div>
-
-          </div>
-
-          {/* Refinement tools */}
-
-          <RefinementControls
-            settings={settings}
-            onChange={setSettings}
-          />
-
-          {/* Document preview toggle */}
-
-          <div className="panel">
-
-            <button
-              type="button"
-              aria-expanded={showDocumentPreview}
-              aria-controls="document-preview-section"
-              onClick={() =>
-                setShowDocumentPreview(
-                  (previous) => !previous
-                )
-              }
-              className="flex w-full items-center justify-between gap-4 p-5 text-left"
-            >
-
-              <div>
-
-                <h2 className="panel-title">
-                  Preview on a document
-                </h2>
-
-                <p className="mt-1 text-xs text-muted">
-                  See your signature on a letter,
-                  contract or application form.
-                </p>
-
-              </div>
-
-              <span className="shrink-0 text-xs font-medium text-primary">
-                {showDocumentPreview
-                  ? "Hide preview"
-                  : "Show preview"}
               </span>
 
-            </button>
+              <span>
 
-          </div>
+                <span className="block disclosure-title">
+                  Document preview
+                </span>
 
-          {showDocumentPreview && (
-            <div id="document-preview-section">
+                <span className="block disclosure-description">
+
+                  See how your signature looks
+                  on letters, contracts and forms.
+
+                </span>
+
+              </span>
+
+            </span>
+
+            <ChevronDown
+              size={17}
+
+              className={`shrink-0 text-muted transition-transform ${
+                documentPreviewOpen
+                  ? "rotate-180"
+                  : ""
+              }`}
+
+              aria-hidden="true"
+            />
+
+          </button>
+
+          {documentPreviewOpen && (
+
+            <div
+              id="document-preview-content"
+              className="disclosure-content"
+            >
 
               <DocumentPreview
                 document={signatureDocument}
               />
 
             </div>
+
           )}
+
+        </section>
+
+        {/* ========================================
+            E. PRODUCT TRUST INDICATORS
+            ======================================== */}
+
+        <div className="privacy-strip">
+
+          <span>
+
+            <ShieldCheck
+              size={14}
+              strokeWidth={1.7}
+              className="text-success"
+              aria-hidden="true"
+            />
+
+            Processed in your browser
+
+          </span>
+
+          <span>
+
+            <UserRound
+              size={14}
+              strokeWidth={1.7}
+              aria-hidden="true"
+            />
+
+            No account required
+
+          </span>
+
+          <span>
+
+            <Zap
+              size={14}
+              strokeWidth={1.7}
+              aria-hidden="true"
+            />
+
+            Free to use
+
+          </span>
 
         </div>
 
-        {/* Export sidebar */}
+        {/* Keyboard shortcut information */}
 
-        <aside className="min-w-0 space-y-4 lg:sticky lg:top-6">
+        <p className="hidden text-center text-[10px] text-muted sm:block">
 
-          <ExportPanel
-            document={signatureDocument}
-            options={exportOptions}
-            onChange={setExportOptions}
-          />
+          Keyboard shortcuts: Ctrl/Cmd + Z to undo,
+          Ctrl/Cmd + Shift + Z to redo.
 
-          {/* Signature readiness */}
-
-          <div className="rounded-lg border border-border bg-surface p-4">
-
-            <div className="flex items-start gap-3">
-
-              <CheckCircle2
-                size={18}
-                className={`mt-0.5 shrink-0 ${
-                  hasSignature
-                    ? "text-success"
-                    : "text-muted"
-                }`}
-              />
-
-              <div>
-
-                <p className="text-sm font-medium">
-                  {hasSignature
-                    ? "Signature ready"
-                    : "Create your signature"}
-                </p>
-
-                <p className="mt-1 text-xs leading-relaxed text-muted">
-                  {hasSignature
-                    ? "Refine your signature or download it using the export settings above."
-                    : "Draw your signature in the canvas to enable image downloads."}
-                </p>
-
-              </div>
-
-            </div>
-
-          </div>
-
-        </aside>
-
-      </div>
-
-      {/* Privacy information */}
-
-      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 py-3 text-xs text-muted">
-
-        <span className="flex items-center gap-2">
-
-          <ShieldCheck
-            size={15}
-            className="text-success"
-          />
-
-          Your signature stays in your browser
-
-        </span>
-
-        <span>No account required</span>
-
-        <span>No watermarks</span>
-
-        <span>Free downloads</span>
-
-      </div>
-
-      {/* Keyboard shortcut reference */}
-
-      <div className="hidden items-center justify-center gap-5 text-[11px] text-muted md:flex">
-
-        <span>
-          Undo: Ctrl/Cmd + Z
-        </span>
-
-        <span>
-          Redo: Ctrl/Cmd + Shift + Z
-        </span>
+        </p>
 
       </div>
 

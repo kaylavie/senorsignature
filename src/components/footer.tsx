@@ -1,52 +1,34 @@
 
 import Link from "next/link";
+import Image from "next/image";
 
 import {
-  Signature,
   ShieldCheck,
   ArrowUpRight,
 } from "lucide-react";
 
 // ========================================
-// 1. Navigation configuration
+// 1. Footer navigation
 // ========================================
 
 const TOOL_LINKS = [
   {
-    label: "Online Signature Maker",
+    label: "Signature maker",
     href: "/#signature-maker",
-    available: true,
   },
   {
-    label: "Signature Refiner",
+    label: "Signature refinement",
     href: "/#signature-maker",
-    available: true,
   },
   {
-    label: "Initials Maker",
-    href: "/initials-maker",
-    available: false,
-  },
-  {
-    label: "Signature Background Remover",
-    href: "/signature-background-remover",
-    available: false,
-  },
-  {
-    label: "Signature Converter",
-    href: "/signature-converter",
-    available: false,
-  },
-  {
-    label: "Phone Signature",
-    href: "/phone-signature",
-    available: false,
+    label: "Transparent signatures",
+    href: "/#signature-maker",
   },
 ];
 
 const RESOURCE_LINKS = [
   {
-    label: "How It Works",
+    label: "How it works",
     href: "/#how-it-works",
   },
   {
@@ -54,7 +36,7 @@ const RESOURCE_LINKS = [
     href: "/#features",
   },
   {
-    label: "Frequently Asked Questions",
+    label: "Frequently asked questions",
     href: "/#faq",
   },
   {
@@ -64,203 +46,219 @@ const RESOURCE_LINKS = [
 ];
 
 // ========================================
-// 2. Footer component
+// 2. Reusable footer navigation
+// ========================================
+
+interface FooterLink {
+  label: string;
+  href: string;
+}
+
+function FooterNavigation({
+  title,
+  links,
+}: {
+  title: string;
+  links: FooterLink[];
+}) {
+
+  return (
+    <nav aria-label={title}>
+
+      <h2 className="mb-4 font-sans text-xs font-semibold tracking-normal text-foreground">
+
+        {title}
+
+      </h2>
+
+      <ul className="space-y-2.5">
+
+        {links.map((link) => (
+
+          <li key={link.label}>
+
+            <Link
+              href={link.href}
+              className="text-xs text-muted transition-colors hover:text-primary hover:underline"
+            >
+
+              {link.label}
+
+            </Link>
+
+          </li>
+
+        ))}
+
+      </ul>
+
+    </nav>
+  );
+}
+
+// ========================================
+// 3. Main footer component
 // ========================================
 
 export default function Footer() {
+
+  // Static release year avoids dynamic
+  // rendering during Next.js prerendering.
+
   const year = 2026;
 
   return (
-    <footer className="mt-16 border-t border-border bg-surface">
+    <footer className="border-t border-border bg-surface">
 
       <div className="site-container">
 
-        {/* Main footer content */}
+        {/* ========================================
+            PRIMARY FOOTER CONTENT
+            ======================================== */}
 
-        <div className="grid grid-cols-1 gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
+        <div className="grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1.2fr]">
 
-          {/* Brand and description */}
+          {/* Brand identity */}
 
           <div className="space-y-4">
 
             <Link
               href="/"
-              className="inline-flex items-center gap-3"
+              className="brand"
               aria-label="Señor Signature homepage"
             >
 
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-white">
+              <Image
+                src="/icon.svg"
+                width={38}
+                height={38}
+                alt=""
+                className="brand-icon"
+                unoptimized
+              />
 
-                <Signature
-                  size={24}
-                  strokeWidth={1.6}
-                />
+              <span className="brand-name">
 
-              </div>
-
-              <span className="font-serif text-xl font-semibold tracking-tight">
                 Señor Signature
+
               </span>
 
             </Link>
 
-            <p className="max-w-sm text-sm leading-relaxed text-muted">
-              Create, refine and export your handwritten
-              signature with free, browser-based tools
-              designed for everyday documents.
+            <p className="max-w-xs font-serif text-lg leading-snug text-primary">
+
+              Every signature deserves character.
+
             </p>
 
-            <p className="font-serif text-sm italic text-primary">
-              A little character in every stroke.
+            <p className="max-w-xs text-xs leading-relaxed text-muted">
+
+              A free online signature maker for creating,
+              refining and exporting handwritten
+              signatures directly in your browser.
+
             </p>
-
-            <div className="flex items-center gap-2 pt-2 text-xs text-muted">
-
-              <ShieldCheck
-                size={17}
-                className="text-success"
-              />
-
-              Private by design
-
-            </div>
 
           </div>
 
-          {/* Signature tools */}
+          {/* Available tools */}
 
-          <nav aria-label="Signature tools">
-
-            <h2 className="mb-4 font-sans text-xs font-semibold uppercase tracking-wider">
-              Signature tools
-            </h2>
-
-            <ul className="space-y-3">
-
-              {TOOL_LINKS.map((tool) => (
-                <li key={tool.label}>
-
-                  {tool.available ? (
-                    <Link
-                      href={tool.href}
-                      className="text-sm text-muted transition-colors hover:text-primary"
-                    >
-                      {tool.label}
-                    </Link>
-                  ) : (
-                    <span className="flex flex-wrap items-center gap-2 text-sm text-muted/70">
-
-                      {tool.label}
-
-                      <span className="rounded-sm bg-surface-muted px-1.5 py-0.5 text-[9px] uppercase tracking-wide">
-                        Soon
-                      </span>
-
-                    </span>
-                  )}
-
-                </li>
-              ))}
-
-            </ul>
-
-          </nav>
+          <FooterNavigation
+            title="Signature tools"
+            links={TOOL_LINKS}
+          />
 
           {/* Resources */}
 
-          <nav aria-label="Resources">
+          <FooterNavigation
+            title="Resources"
+            links={RESOURCE_LINKS}
+          />
 
-            <h2 className="mb-4 font-sans text-xs font-semibold uppercase tracking-wider">
-              Resources
+          {/* Privacy information */}
+
+          <div className="space-y-4">
+
+            <h2 className="font-sans text-xs font-semibold tracking-normal">
+
+              Private by design
+
             </h2>
 
-            <ul className="space-y-3">
+            <div className="flex items-start gap-3">
 
-              {RESOURCE_LINKS.map((resource) => (
-                <li key={resource.href}>
+              <ShieldCheck
+                size={21}
+                strokeWidth={1.6}
+                className="mt-0.5 shrink-0 text-success"
+                aria-hidden="true"
+              />
 
-                  <Link
-                    href={resource.href}
-                    className="text-sm text-muted transition-colors hover:text-primary"
-                  >
-                    {resource.label}
-                  </Link>
+              <p className="text-xs leading-relaxed text-muted">
 
-                </li>
-              ))}
+                Your signature is processed locally
+                in your browser. Signature drawings
+                are not uploaded to our servers.
 
-            </ul>
-
-            <div className="mt-6">
-
-              <Link
-                href="/#signature-maker"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-              >
-
-                Create your signature
-
-                <ArrowUpRight size={14} />
-
-              </Link>
-
-            </div>
-
-          </nav>
-
-        </div>
-
-        {/* Privacy and usage notice */}
-
-        <div className="border-t border-border py-6">
-
-          <div className="flex items-start gap-3">
-
-            <ShieldCheck
-              size={20}
-              className="mt-0.5 shrink-0 text-success"
-            />
-
-            <div>
-
-              <p className="text-sm font-medium">
-                Your signature belongs to you.
-              </p>
-
-              <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
-                Signature creation and image processing
-                take place locally in your browser.
-                No account is required, and your signature
-                is not uploaded to our servers.
-                Señor Signature creates reusable signature
-                images, not certified digital signatures
-                or identity verification records.
               </p>
 
             </div>
+
+            <Link
+              href="/#privacy"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+            >
+
+              Learn about privacy
+
+              <ArrowUpRight
+                size={13}
+                aria-hidden="true"
+              />
+
+            </Link>
 
           </div>
 
         </div>
 
-        {/* Copyright */}
+        {/* ========================================
+            SIGNATURE DISCLAIMER
+            ======================================== */}
 
-        <div className="flex flex-col gap-3 border-t border-border py-5 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+        <div className="border-t border-border py-5">
 
-          <p>
-            &copy; {year} Señor Signature.
-            All rights reserved.
+          <p className="max-w-4xl text-[11px] leading-relaxed text-muted">
+
+            Señor Signature creates graphical
+            representations of handwritten signatures.
+            It does not provide cryptographic digital
+            signatures, identity verification,
+            document authentication or signing
+            audit trails.
+
           </p>
 
-          <div className="flex flex-wrap items-center gap-4">
+        </div>
 
-            <span>Free to use</span>
+        {/* ========================================
+            COPYRIGHT AND BRAND TAGLINE
+            ======================================== */}
 
-            <span>No watermarks</span>
+        <div className="flex flex-col gap-3 border-t border-border py-5 sm:flex-row sm:items-center sm:justify-between">
 
-            <span>No registration</span>
+          <p className="text-[11px] text-muted">
 
-          </div>
+            © {year} Señor Signature.
+            All rights reserved.
+
+          </p>
+
+          <p className="text-[11px] font-medium text-muted">
+
+            Draw it. Refine it. Make it yours.
+
+          </p>
 
         </div>
 

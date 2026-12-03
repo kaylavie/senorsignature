@@ -1,0 +1,48 @@
+
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 128 128"
+  width="128"
+  height="128"
+>
+  <title>Señor Signature</title>
+
+  <!-- Brand background -->
+  <rect
+    width="128"
+    height="128"
+    rx="28"
+    fill="#243b53"
+  />
+
+  <!-- Gentleman moustache -->
+  <path
+    d="
+      M64 55
+      C52 39 39 40 27 50
+      C21 55 15 53 13 46
+      C8 66 30 79 49 71
+      C56 68 61 63 64 60
+      C67 63 72 68 79 71
+      C98 79 120 66 115 46
+      C113 53 107 55 101 50
+      C89 40 76 39 64 55
+      Z
+    "
+    fill="#f8f7f3"
+  />
+
+  <!-- Handwritten flourish -->
+  <path
+    d="
+      M25 91
+      C44 79 49 101 67 89
+      S92 82 104 87
+    "
+    fill="none"
+    stroke="#f8f7f3"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+</svg>
+

@@ -16,6 +16,7 @@ import {
   Redo2,
   Trash2,
   PenLine,
+  Settings2,
 } from "lucide-react";
 
 import type {
@@ -24,6 +25,10 @@ import type {
   SignatureSettings,
   CanvasDimensions,
   InputDevice,
+} from "@/types/signature";
+
+import {
+  INK_COLORS,
 } from "@/types/signature";
 
 import {
@@ -52,6 +57,13 @@ interface SignatureCanvasProps {
   canRedo: boolean;
 
   showBaseline?: boolean;
+
+  onSettingsChange?: (
+    settings: SignatureSettings
+  ) => void;
+
+  onToggleBaseline?: () => void;
+  onToggleRefinement?: () => void;
 }
 
 // ========================================
@@ -73,20 +85,100 @@ function getInputDevice(
 }
 
 // ========================================
-// 3. Canvas component
+// 3. Mathematical helpers
+// ========================================
+
+function clamp(
+  value: number,
+  min: number,
+  max: number
+): number {
+  return Math.min(
+    Math.max(value, min),
+    max
+  );
+}
+
+function toRadians(value: number): number {
+  return (value * Math.PI) / 180;
+}
+
+// ========================================
+// 4. Inverse signature transformation
+// ========================================
+
+// Reverse the transformations applied by
+// the signature engine so that newly drawn
+// strokes remain aligned with the pointer.
+
+function inverseTransformPoint(
+  x: number,
+  y: number,
+  settings: SignatureSettings,
+  dimensions: CanvasDimensions
+): [number, number] {
+
+  const centerX = dimensions.width / 2;
+  const centerY = dimensions.height / 2;
+
+  const localX = x - centerX;
+  const localY = y - centerY;
+
+  const rotation = toRadians(
+    settings.rotation
+  );
+
+  const slant = Math.tan(
+    toRadians(settings.slant)
+  );
+
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+
+  // Reverse rotation.
+
+  const unrotatedX =
+    localX * cos + localY * sin;
+
+  const unrotatedY =
+    -localX * sin + localY * cos;
+
+  // Reverse horizontal shear.
+
+  const originalX =
+    unrotatedX + unrotatedY * slant;
+
+  const originalY = unrotatedY;
+
+  return [
+    originalX + centerX,
+    originalY + centerY,
+  ];
+}
+
+// ========================================
+// 5. Main drawing component
 // ========================================
 
 export default function SignatureCanvas({
   strokes,
   settings,
   dimensions,
+
   onStrokeComplete,
+
   onUndo,
   onRedo,
   onClear,
+
   canUndo,
   canRedo,
+
   showBaseline = true,
+
+  onSettingsChange,
+  onToggleBaseline,
+  onToggleRefinement,
 }: SignatureCanvasProps) {
 
   const svgRef =
@@ -98,13 +190,19 @@ export default function SignatureCanvas({
   const pointerIdRef =
     useRef<number | null>(null);
 
+  const drawingSettingsRef =
+    useRef<SignatureSettings | null>(null);
+
+  const animationFrameRef =
+    useRef<number | null>(null);
+
   const [activeStroke, setActiveStroke] =
     useState<SignatureStroke | null>(null);
 
   const isDrawing = activeStroke !== null;
 
   // ========================================
-  // 4. Coordinate conversion
+  // 6. Coordinate conversion
   // ========================================
 
   function getSignaturePoint(
@@ -128,24 +226,41 @@ export default function SignatureCanvas({
     point.x = event.clientX;
     point.y = event.clientY;
 
-    const transformed = point.matrixTransform(
-      matrix.inverse()
+    const transformed =
+      point.matrixTransform(
+        matrix.inverse()
+      );
+
+    const visibleX = clamp(
+      transformed.x,
+      0,
+      dimensions.width
+    );
+
+    const visibleY = clamp(
+      transformed.y,
+      0,
+      dimensions.height
+    );
+
+    const drawingSettings =
+      drawingSettingsRef.current ??
+      settings;
+
+    const [x, y] = inverseTransformPoint(
+      visibleX,
+      visibleY,
+      drawingSettings,
+      dimensions
     );
 
     return {
-      x: Math.max(
-        0,
-        Math.min(dimensions.width, transformed.x)
-      ),
-
-      y: Math.max(
-        0,
-        Math.min(dimensions.height, transformed.y)
-      ),
+      x,
+      y,
 
       pressure:
         event.pointerType === "pen"
-          ? Math.max(0, Math.min(1, event.pressure))
+          ? clamp(event.pressure, 0, 1)
           : 0.5,
 
       timestamp: event.timeStamp,
@@ -153,12 +268,56 @@ export default function SignatureCanvas({
   }
 
   // ========================================
-  // 5. Start drawing
+  // 7. Schedule visual updates
+  // ========================================
+
+  function scheduleRender() {
+
+    if (animationFrameRef.current !== null) {
+      return;
+    }
+
+    animationFrameRef.current =
+      requestAnimationFrame(() => {
+
+        animationFrameRef.current = null;
+
+        const stroke =
+          activeStrokeRef.current;
+
+        if (!stroke) {
+          return;
+        }
+
+        setActiveStroke({
+          ...stroke,
+          points: [...stroke.points],
+        });
+
+      });
+  }
+
+  function cancelScheduledRender() {
+
+    if (animationFrameRef.current !== null) {
+
+      cancelAnimationFrame(
+        animationFrameRef.current
+      );
+
+      animationFrameRef.current = null;
+
+    }
+  }
+
+  // ========================================
+  // 8. Begin drawing
   // ========================================
 
   function handlePointerDown(
     event: ReactPointerEvent<SVGSVGElement>
   ) {
+
     if (
       pointerIdRef.current !== null ||
       !event.isPrimary ||
@@ -167,15 +326,26 @@ export default function SignatureCanvas({
       return;
     }
 
+    drawingSettingsRef.current = {
+      ...settings,
+    };
+
     const point = getSignaturePoint(
       event.nativeEvent
     );
 
     if (!point) {
+
+      drawingSettingsRef.current = null;
+
       return;
     }
 
     event.preventDefault();
+
+    event.currentTarget.focus({
+      preventScroll: true,
+    });
 
     event.currentTarget.setPointerCapture(
       event.pointerId
@@ -195,18 +365,24 @@ export default function SignatureCanvas({
 
     activeStrokeRef.current = stroke;
 
-    setActiveStroke(stroke);
+    setActiveStroke({
+      ...stroke,
+      points: [...stroke.points],
+    });
   }
 
   // ========================================
-  // 6. Capture pointer movement
+  // 9. Capture movement
   // ========================================
 
   function handlePointerMove(
     event: ReactPointerEvent<SVGSVGElement>
   ) {
+
+    const stroke = activeStrokeRef.current;
+
     if (
-      !activeStrokeRef.current ||
+      !stroke ||
       pointerIdRef.current !== event.pointerId
     ) {
       return;
@@ -216,51 +392,59 @@ export default function SignatureCanvas({
 
     const nativeEvent = event.nativeEvent;
 
-    // Capture additional hardware samples
-    // when the browser supports them.
-
     const coalescedEvents =
       typeof nativeEvent.getCoalescedEvents
         === "function"
         ? nativeEvent.getCoalescedEvents()
         : [];
 
-    const samples = coalescedEvents.length
-      ? coalescedEvents
-      : [nativeEvent];
+    const samples =
+      coalescedEvents.length > 0
+        ? coalescedEvents
+        : [nativeEvent];
 
-    const newPoints = samples
-      .map(getSignaturePoint)
-      .filter(
-        (point): point is SignaturePoint =>
-          point !== null
+    for (const sample of samples) {
+
+      const point = getSignaturePoint(sample);
+
+      if (!point) {
+        continue;
+      }
+
+      const previous =
+        stroke.points[stroke.points.length - 1];
+
+      const distance = Math.hypot(
+        point.x - previous.x,
+        point.y - previous.y
       );
 
-    if (!newPoints.length) {
-      return;
+      const pressureDifference = Math.abs(
+        point.pressure - previous.pressure
+      );
+
+      // Avoid unnecessary duplicate points.
+
+      if (
+        distance >= 0.25 ||
+        pressureDifference >= 0.02
+      ) {
+        stroke.points.push(point);
+      }
+
     }
 
-    const updatedStroke: SignatureStroke = {
-      ...activeStrokeRef.current,
-
-      points: [
-        ...activeStrokeRef.current.points,
-        ...newPoints,
-      ],
-    };
-
-    activeStrokeRef.current = updatedStroke;
-
-    setActiveStroke(updatedStroke);
+    scheduleRender();
   }
 
   // ========================================
-  // 7. Complete stroke
+  // 10. Finish drawing
   // ========================================
 
   function handlePointerUp(
     event: ReactPointerEvent<SVGSVGElement>
   ) {
+
     if (
       pointerIdRef.current !== event.pointerId
     ) {
@@ -273,30 +457,35 @@ export default function SignatureCanvas({
       event.nativeEvent
     );
 
-    let completedStroke = stroke;
-
     if (stroke && finalPoint) {
-      const previousPoint =
+
+      const previous =
         stroke.points[stroke.points.length - 1];
 
       const distance = Math.hypot(
-        finalPoint.x - previousPoint.x,
-        finalPoint.y - previousPoint.y
+        finalPoint.x - previous.x,
+        finalPoint.y - previous.y
       );
 
-      if (distance > 0.5) {
-        completedStroke = {
-          ...stroke,
-          points: [
-            ...stroke.points,
-            finalPoint,
-          ],
-        };
+      if (distance >= 0.25) {
+
+        // Pointer-up pressure can be zero even
+        // when the pen was pressed immediately
+        // before release.
+
+        stroke.points.push({
+          ...finalPoint,
+          pressure: previous.pressure,
+        });
+
       }
     }
 
+    cancelScheduledRender();
+
     activeStrokeRef.current = null;
     pointerIdRef.current = null;
+    drawingSettingsRef.current = null;
 
     setActiveStroke(null);
 
@@ -310,29 +499,35 @@ export default function SignatureCanvas({
       );
     }
 
-    if (
-      completedStroke &&
-      completedStroke.points.length > 0
-    ) {
-      onStrokeComplete(completedStroke);
+    if (stroke && stroke.points.length > 0) {
+
+      onStrokeComplete({
+        ...stroke,
+        points: [...stroke.points],
+      });
+
     }
   }
 
   // ========================================
-  // 8. Cancel interrupted strokes
+  // 11. Cancel interrupted drawing
   // ========================================
 
   function handlePointerCancel(
     event: ReactPointerEvent<SVGSVGElement>
   ) {
+
     if (
       pointerIdRef.current !== event.pointerId
     ) {
       return;
     }
 
+    cancelScheduledRender();
+
     activeStrokeRef.current = null;
     pointerIdRef.current = null;
+    drawingSettingsRef.current = null;
 
     setActiveStroke(null);
 
@@ -348,7 +543,7 @@ export default function SignatureCanvas({
   }
 
   // ========================================
-  // 9. Render completed strokes
+  // 12. Render completed strokes
   // ========================================
 
   const renderedStrokes = useMemo(
@@ -362,7 +557,7 @@ export default function SignatureCanvas({
   );
 
   // ========================================
-  // 10. Render active stroke
+  // 13. Render active stroke
   // ========================================
 
   const renderedActiveStroke = useMemo(
@@ -375,6 +570,7 @@ export default function SignatureCanvas({
             false
           )
         : null,
+
     [activeStroke, settings, dimensions]
   );
 
@@ -382,7 +578,7 @@ export default function SignatureCanvas({
     strokes.length === 0 && !activeStroke;
 
   // ========================================
-  // 11. Component interface
+  // 14. Canvas interface
   // ========================================
 
   return (
@@ -391,11 +587,26 @@ export default function SignatureCanvas({
       aria-label="Signature drawing editor"
     >
 
-      {/* Toolbar */}
+      {/* Main toolbar */}
 
-      <div className="panel-header">
+      <div className="editor-toolbar border-b border-border">
 
         <div className="flex items-center gap-2">
+
+          <PenLine
+            size={17}
+            strokeWidth={1.6}
+            className="text-primary"
+            aria-hidden="true"
+          />
+
+          <h2 className="panel-title">
+            Draw your signature
+          </h2>
+
+        </div>
+
+        <div className="toolbar-group">
 
           <button
             type="button"
@@ -419,7 +630,7 @@ export default function SignatureCanvas({
             <Redo2 size={18} />
           </button>
 
-          <div className="mx-1 h-5 w-px bg-border" />
+          <div className="toolbar-divider" />
 
           <button
             type="button"
@@ -437,19 +648,18 @@ export default function SignatureCanvas({
 
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <PenLine size={14} />
-
-          <span>
-            Drawing canvas
-          </span>
-        </div>
-
       </div>
 
-      {/* Interactive drawing surface */}
+      {/* SVG drawing surface */}
 
-      <div className="signature-canvas">
+      <div
+        className="signature-canvas"
+        style={{
+          aspectRatio:
+            `${dimensions.width} / ` +
+            `${dimensions.height}`,
+        }}
+      >
 
         <svg
           ref={svgRef}
@@ -459,22 +669,22 @@ export default function SignatureCanvas({
             `${dimensions.height}`
           }
 
-          preserveAspectRatio="none"
+          preserveAspectRatio="xMidYMid meet"
+
+          tabIndex={0}
+
+          aria-label="Signature drawing area"
+          aria-describedby="drawing-instructions"
 
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerCancel}
-
-          onLostPointerCapture={
-            handlePointerCancel
-          }
+          onLostPointerCapture={handlePointerCancel}
 
           onContextMenu={(event) =>
             event.preventDefault()
           }
-
-          aria-label="Draw your signature here"
 
           style={{
             touchAction: "none",
@@ -482,7 +692,7 @@ export default function SignatureCanvas({
           }}
         >
 
-          {/* Drawing guideline */}
+          {/* Writing guideline */}
 
           {showBaseline && (
             <line
@@ -493,10 +703,11 @@ export default function SignatureCanvas({
               className="signature-baseline"
               vectorEffect="non-scaling-stroke"
               pointerEvents="none"
+              aria-hidden="true"
             />
           )}
 
-          {/* Previously completed strokes */}
+          {/* Completed strokes */}
 
           {renderedStrokes.map((stroke) => (
             <path
@@ -508,7 +719,7 @@ export default function SignatureCanvas({
             />
           ))}
 
-          {/* Stroke currently being drawn */}
+          {/* Active stroke */}
 
           {renderedActiveStroke && (
             <path
@@ -521,16 +732,19 @@ export default function SignatureCanvas({
 
         </svg>
 
-        {/* Empty-state instructions */}
+        {/* Empty state */}
 
         {isEmpty && (
-          <div className="signature-placeholder">
+          <div
+            className="signature-placeholder"
+            aria-hidden="true"
+          >
 
             <div className="flex flex-col items-center gap-2">
 
               <PenLine
-                size={28}
-                strokeWidth={1.3}
+                size={30}
+                strokeWidth={1.2}
               />
 
               <span>
@@ -538,7 +752,7 @@ export default function SignatureCanvas({
               </span>
 
               <span className="text-xs">
-                Use your mouse, finger or stylus
+                Mouse, finger or stylus
               </span>
 
             </div>
@@ -548,26 +762,170 @@ export default function SignatureCanvas({
 
       </div>
 
-      {/* Canvas status bar */}
+      {/* Quick refinement controls */}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
+      {onSettingsChange && (
+        <div className="quick-controls">
 
-        <span className="text-xs text-muted">
-          {strokes.length}{" "}
-          {strokes.length === 1
-            ? "stroke"
-            : "strokes"}
-        </span>
+          {/* Ink colours */}
 
-        <span className="text-xs text-muted">
+          <div className="quick-control">
+
+            <span className="quick-control-label">
+              Ink
+            </span>
+
+            <div
+              className="flex flex-wrap items-center gap-2.5"
+              role="group"
+              aria-label="Ink colour"
+            >
+
+              {INK_COLORS.map((ink) => (
+
+                <button
+                  key={ink.value}
+                  type="button"
+                  disabled={isDrawing}
+                  className="color-swatch"
+
+                  style={{
+                    backgroundColor: ink.value,
+                  }}
+
+                  aria-label={`${ink.name} ink`}
+
+                  aria-pressed={
+                    settings.color.toLowerCase() ===
+                    ink.value.toLowerCase()
+                  }
+
+                  title={ink.name}
+
+                  onClick={() =>
+                    onSettingsChange({
+                      ...settings,
+                      color: ink.value,
+                    })
+                  }
+                />
+
+              ))}
+
+              <input
+                type="color"
+                value={settings.color}
+                disabled={isDrawing}
+                aria-label="Custom ink colour"
+                title="Custom ink colour"
+
+                onChange={(event) =>
+                  onSettingsChange({
+                    ...settings,
+                    color: event.target.value,
+                  })
+                }
+
+                className="h-7 w-7 rounded-md border border-border bg-white p-0.5"
+              />
+
+            </div>
+
+          </div>
+
+          {/* Thickness */}
+
+          <div className="quick-control">
+
+            <label
+              htmlFor="quick-thickness"
+              className="quick-control-label"
+            >
+              Thickness
+            </label>
+
+            <input
+              id="quick-thickness"
+              type="range"
+              min={1}
+              max={16}
+              step={0.5}
+              disabled={isDrawing}
+              value={settings.thickness}
+
+              aria-valuetext={
+                `${settings.thickness} pixels`
+              }
+
+              onChange={(event) =>
+                onSettingsChange({
+                  ...settings,
+                  thickness: Number(
+                    event.target.value
+                  ),
+                })
+              }
+            />
+
+            <span className="control-value">
+              {settings.thickness} px
+            </span>
+
+          </div>
+
+          {/* Refinement shortcut */}
+
+          {onToggleRefinement && (
+            <button
+              type="button"
+              className="btn-icon"
+              disabled={isDrawing}
+              onClick={onToggleRefinement}
+              aria-label="Advanced refinement"
+              title="Advanced refinement"
+            >
+              <Settings2 size={18} />
+            </button>
+          )}
+
+        </div>
+      )}
+
+      {/* Canvas status */}
+
+      <div className="editor-status">
+
+        <span id="drawing-instructions">
           {isDrawing
             ? "Drawing..."
-            : "Draw freely within the canvas"}
+            : "Use your mouse, finger or stylus"}
         </span>
 
-        <span className="text-xs text-muted">
-          {dimensions.width} × {dimensions.height}
-        </span>
+        <div className="flex flex-wrap items-center gap-4">
+
+          {onToggleBaseline && (
+            <label className="flex cursor-pointer items-center gap-2">
+
+              <input
+                type="checkbox"
+                checked={showBaseline}
+                onChange={onToggleBaseline}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+
+              Guideline
+
+            </label>
+          )}
+
+          <span>
+            {strokes.length}{" "}
+            {strokes.length === 1
+              ? "stroke"
+              : "strokes"}
+          </span>
+
+        </div>
 
       </div>
 
